@@ -1,0 +1,19 @@
+<resources>
+    <string name="app_name">Dread Haven</string>
+    <string name="tagline">SURVIVE THE DARK TOGETHER</string>
+    <string name="offline_mode_notice">Offline Local Mode • Enable Firebase for live cloud multiplayer &amp; voice relay</string>
+    <string name="owner_email_hint">Owner Email</string>
+    <string name="owner_pin_hint">Owner Passcode (4–8 digits)</string>
+    <string name="mic_permission_rationale">Microphone access powers Push-to-Talk voice levels. Speaking loudly in-game alerts monsters nearby.</string>
+    <string name="nav_home">Haven</string>
+    <string name="nav_levels">Sectors</string>
+    <string name="nav_lobby">Squad</string>
+    <string name="nav_loadout">Armory</string>
+    <string name="nav_owner">Owner</string>
+    <string name="btn_play_now">ENTER SECTOR</string>
+    <string name="btn_squad_lobby">SQUAD LOBBY</string>
+    <string name="btn_start_match">DEPLOY SQUAD</string>
+    <string name="btn_resume">RESUME</string>
+    <string name="btn_retry">RETRY SECTOR</string>
+    <string name="btn_exit_to_haven">RETURN TO HAVEN</string>
+</resources>

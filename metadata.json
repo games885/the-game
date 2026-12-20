@@ -1,0 +1,6 @@
+{
+  "name": "Dread Haven",
+  "description": "Multiplayer survival horror game featuring realistic monsters, distinct maps and levels, live text and voice chat, inventory, custom character skins, coins, and an owner control panel.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

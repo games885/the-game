@@ -1,0 +1,143 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private player progression, coins, inventory, skins, and unlocked sectors.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the player." },
+        "email": { "type": "string", "description": "Verified account email (private PII)." },
+        "displayName": { "type": "string", "description": "Survivor callsign (1-32 chars)." },
+        "friendCode": { "type": "string", "description": "Unique friend code (e.g., DH-8421)." },
+        "coins": { "type": "integer", "description": "Coin balance." },
+        "equippedSkinId": { "type": "string", "description": "Active survivor skin ID." },
+        "quickItemId": { "type": "string", "description": "HUD quick-slot item ID." },
+        "totalEscapes": { "type": "integer", "description": "Total survivor escapes." },
+        "totalMatches": { "type": "integer", "description": "Total matches played." },
+        "totalKillsAsMonster": { "type": "integer", "description": "Total eliminations as monster." },
+        "totalCoinsEarned": { "type": "integer", "description": "Lifetime coins earned." },
+        "unlockedLevelIds": { "type": "array", "description": "Unlocked sector IDs (max 10)." },
+        "ownedSkinIds": { "type": "array", "description": "Owned skin IDs (max 20)." },
+        "inventory": { "type": "object", "description": "Map of itemId to quantity." },
+        "soundEnabled": { "type": "boolean", "description": "Horror audio toggle." },
+        "hapticsEnabled": { "type": "boolean", "description": "Haptics toggle." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "displayName", "friendCode", "coins", "equippedSkinId", "quickItemId", "createdAt", "updatedAt"]
+    },
+    "FriendCodeCard": {
+      "title": "FriendCodeCard",
+      "description": "Public non-PII friend lookup record keyed by uppercase friend code.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "displayName": { "type": "string", "description": "Public callsign." },
+        "friendCode": { "type": "string", "description": "Uppercase friend code matching document ID." },
+        "skinId": { "type": "string", "description": "Equipped skin ID." },
+        "presence": { "type": "string", "enum": ["ONLINE", "IN SECTOR", "OFFLINE"] },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "displayName", "friendCode", "skinId", "presence", "updatedAt"]
+    },
+    "OwnerGrant": {
+      "title": "OwnerGrant",
+      "description": "Delegated Owner Panel access grant keyed by target user UID.",
+      "type": "object",
+      "properties": {
+        "targetUid": { "type": "string", "description": "UID granted Owner Panel access." },
+        "displayName": { "type": "string", "description": "Display name of granted user." },
+        "friendCode": { "type": "string", "description": "Friend code of granted user." },
+        "grantedByUid": { "type": "string", "description": "UID of the owner who granted access." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." }
+      },
+      "required": ["targetUid", "displayName", "friendCode", "grantedByUid", "createdAt"]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Bidirectional friend request or accepted friendship between two UIDs.",
+      "type": "object",
+      "properties": {
+        "memberUids": { "type": "array", "description": "Exactly 2 member UIDs for array-contains queries." },
+        "requesterUid": { "type": "string", "description": "UID that sent the friend request." },
+        "recipientUid": { "type": "string", "description": "UID receiving the friend request." },
+        "requesterName": { "type": "string" },
+        "requesterCode": { "type": "string" },
+        "requesterSkinId": { "type": "string" },
+        "recipientName": { "type": "string" },
+        "recipientCode": { "type": "string" },
+        "recipientSkinId": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberUids", "requesterUid", "recipientUid", "requesterName", "requesterCode", "requesterSkinId", "recipientName", "recipientCode", "recipientSkinId", "status", "createdAt", "updatedAt"]
+    },
+    "MultiplayerRoom": {
+      "title": "MultiplayerRoom",
+      "description": "Real-time multiplayer lobby and live game sync state for up to 6 players.",
+      "type": "object",
+      "properties": {
+        "roomCode": { "type": "string", "description": "Uppercase room code matching doc ID." },
+        "hostUid": { "type": "string", "description": "Current room host UID." },
+        "levelId": { "type": "string", "description": "Selected horror sector ID." },
+        "status": { "type": "string", "enum": ["LOBBY", "IN_GAME", "ENDED"] },
+        "memberUids": { "type": "array", "description": "List of up to 6 player UIDs in room." },
+        "memberStates": { "type": "object", "description": "Map of uid -> live player position, role, hp, skin, ready, speaking." },
+        "recentMessages": { "type": "array", "description": "Bounded list (max 25) of room chat messages." },
+        "monsterUid": { "type": "string", "description": "Optional UID of the player controlling the monster." },
+        "monsterArchetypeId": { "type": "string", "description": "Selected monster archetype ID." },
+        "ownerBroadcast": { "type": "string", "description": "Optional owner announcement broadcast in room." },
+        "monsterSpeedMult": { "type": "number", "description": "Owner-tuned monster speed multiplier." },
+        "monstersFrozen": { "type": "boolean" },
+        "monstersEnraged": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomCode", "hostUid", "levelId", "status", "memberUids", "memberStates", "recentMessages", "createdAt", "updatedAt"]
+    },
+    "RoomInvite": {
+      "title": "RoomInvite",
+      "description": "Real-time squad invite sent from one friend to another.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "recipientUid": { "type": "string" },
+        "roomCode": { "type": "string" },
+        "levelId": { "type": "string" },
+        "levelName": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "DECLINED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderUid", "senderName", "recipientUid", "roomCode", "levelId", "levelName", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user progression, economy, skins, and inventory."
+    },
+    "/friendCodes/{code}": {
+      "schema": { "$ref": "#/entities/FriendCodeCard" },
+      "description": "Exact-match friend code lookup cards without PII."
+    },
+    "/ownerGrants/{targetUid}": {
+      "schema": { "$ref": "#/entities/OwnerGrant" },
+      "description": "Delegated Owner Panel permissions managed by root/granted owners."
+    },
+    "/friendships/{pairId}": {
+      "schema": { "$ref": "#/entities/Friendship" },
+      "description": "Friend requests and accepted friendships scoped to memberUids."
+    },
+    "/rooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/MultiplayerRoom" },
+      "description": "Real-time multiplayer lobbies, live player sync, chat, and monster takeover."
+    },
+    "/roomInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/RoomInvite" },
+      "description": "Direct squad invites sent between players."
+    }
+  }
+}

@@ -1,0 +1,352 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isRootOwner() {
+      return isSignedIn() &&
+        'email' in request.auth.token &&
+        request.auth.token.email == 'jankovicadzintra@gmail.com' &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isCloudOwner() {
+      return isRootOwner() ||
+        (isSignedIn() && exists(/databases/$(database)/documents/ownerGrants/$(request.auth.uid)));
+    }
+
+    function isBoundedTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 32 &&
+        data.friendCode is string && data.friendCode.size() >= 4 && data.friendCode.size() <= 16 &&
+        data.coins is int && data.coins >= 0 && data.coins <= 9999999 &&
+        data.equippedSkinId is string && data.equippedSkinId.size() >= 1 && data.equippedSkinId.size() <= 40 &&
+        data.quickItemId is string && data.quickItemId.size() >= 1 && data.quickItemId.size() <= 40 &&
+        (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 160)) &&
+        (!('totalEscapes' in data) || (data.totalEscapes is int && data.totalEscapes >= 0 && data.totalEscapes <= 1000000)) &&
+        (!('totalMatches' in data) || (data.totalMatches is int && data.totalMatches >= 0 && data.totalMatches <= 1000000)) &&
+        (!('totalKillsAsMonster' in data) || (data.totalKillsAsMonster is int && data.totalKillsAsMonster >= 0 && data.totalKillsAsMonster <= 1000000)) &&
+        (!('totalCoinsEarned' in data) || (data.totalCoinsEarned is int && data.totalCoinsEarned >= 0 && data.totalCoinsEarned <= 99999999)) &&
+        (!('unlockedLevelIds' in data) || (data.unlockedLevelIds is list && data.unlockedLevelIds.size() <= 10 && (data.unlockedLevelIds.size() == 0 || data.unlockedLevelIds[0] is string))) &&
+        (!('ownedSkinIds' in data) || (data.ownedSkinIds is list && data.ownedSkinIds.size() <= 20 && (data.ownedSkinIds.size() == 0 || data.ownedSkinIds[0] is string))) &&
+        (!('inventory' in data) || (data.inventory is map && data.inventory.size() <= 20)) &&
+        (!('soundEnabled' in data) || data.soundEnabled is bool) &&
+        (!('hapticsEnabled' in data) || data.hapticsEnabled is bool) &&
+        isBoundedTimestamp(data.createdAt) &&
+        isBoundedTimestamp(data.updatedAt);
+    }
+
+    function isValidFriendCode(data, code) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 32 &&
+        data.friendCode is string && data.friendCode == code && data.friendCode.size() >= 4 && data.friendCode.size() <= 16 &&
+        data.skinId is string && data.skinId.size() >= 1 && data.skinId.size() <= 40 &&
+        data.presence in ['ONLINE', 'IN SECTOR', 'OFFLINE'] &&
+        isBoundedTimestamp(data.updatedAt);
+    }
+
+    function isValidOwnerGrant(data, targetUid) {
+      return data.targetUid is string && data.targetUid == targetUid && data.targetUid.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 32 &&
+        data.friendCode is string && data.friendCode.size() >= 4 && data.friendCode.size() <= 16 &&
+        data.grantedByUid is string && data.grantedByUid.size() >= 1 && data.grantedByUid.size() <= 128 &&
+        isBoundedTimestamp(data.createdAt);
+    }
+
+    function isValidFriendship(data) {
+      return data.memberUids is list && data.memberUids.size() == 2 &&
+        data.memberUids[0] is string && data.memberUids[1] is string &&
+        data.requesterUid is string && data.requesterUid in data.memberUids &&
+        data.recipientUid is string && data.recipientUid in data.memberUids &&
+        data.requesterUid != data.recipientUid &&
+        data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 32 &&
+        data.requesterCode is string && data.requesterCode.size() >= 4 && data.requesterCode.size() <= 16 &&
+        data.requesterSkinId is string && data.requesterSkinId.size() <= 40 &&
+        data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 32 &&
+        data.recipientCode is string && data.recipientCode.size() >= 4 && data.recipientCode.size() <= 16 &&
+        data.recipientSkinId is string && data.recipientSkinId.size() <= 40 &&
+        data.status in ['PENDING', 'ACCEPTED'] &&
+        isBoundedTimestamp(data.createdAt) &&
+        isBoundedTimestamp(data.updatedAt);
+    }
+
+    function isValidRoom(data, roomCode) {
+      return data.roomCode is string && data.roomCode == roomCode &&
+        data.roomCode.size() >= 4 && data.roomCode.size() <= 12 &&
+        data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+        data.levelId is string && data.levelId.size() >= 1 && data.levelId.size() <= 32 &&
+        data.status in ['LOBBY', 'IN_GAME', 'ENDED'] &&
+        data.memberUids is list && data.memberUids.size() <= 6 &&
+        (data.memberUids.size() == 0 || data.memberUids[0] is string) &&
+        data.memberStates is map && data.memberStates.size() <= 6 &&
+        data.recentMessages is list && data.recentMessages.size() <= 25 &&
+        (!('monsterUid' in data) || data.monsterUid == null || (data.monsterUid is string && data.monsterUid.size() <= 128)) &&
+        (!('monsterArchetypeId' in data) || data.monsterArchetypeId == null || (data.monsterArchetypeId is string && data.monsterArchetypeId.size() <= 40)) &&
+        (!('ownerBroadcast' in data) || data.ownerBroadcast == null || (data.ownerBroadcast is string && data.ownerBroadcast.size() <= 200)) &&
+        (!('monsterSpeedMult' in data) || (data.monsterSpeedMult is number && data.monsterSpeedMult >= 0.5 && data.monsterSpeedMult <= 3.0)) &&
+        (!('monstersFrozen' in data) || data.monstersFrozen is bool) &&
+        (!('monstersEnraged' in data) || data.monstersEnraged is bool) &&
+        isBoundedTimestamp(data.createdAt) &&
+        isBoundedTimestamp(data.updatedAt);
+    }
+
+    function isValidRoomInvite(data) {
+      return data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 32 &&
+        data.recipientUid is string && data.recipientUid.size() >= 1 && data.recipientUid.size() <= 128 &&
+        data.senderUid != data.recipientUid &&
+        data.roomCode is string && data.roomCode.size() >= 4 && data.roomCode.size() <= 12 &&
+        data.levelId is string && data.levelId.size() >= 1 && data.levelId.size() <= 32 &&
+        data.levelName is string && data.levelName.size() >= 1 && data.levelName.size() <= 48 &&
+        data.status in ['PENDING', 'ACCEPTED', 'DECLINED'] &&
+        isBoundedTimestamp(data.createdAt) &&
+        isBoundedTimestamp(data.updatedAt);
+    }
+
+    // --- 1. Private User Profile ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isCloudOwner());
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'displayName', 'friendCode', 'coins', 'equippedSkinId', 'quickItemId', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly([
+          'userId', 'email', 'displayName', 'friendCode', 'coins',
+          'equippedSkinId', 'quickItemId', 'totalEscapes', 'totalMatches',
+          'totalKillsAsMonster', 'totalCoinsEarned', 'unlockedLevelIds',
+          'ownedSkinIds', 'inventory', 'soundEnabled', 'hapticsEnabled',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        (!('email' in existing()) || incoming().email == existing().email) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'friendCode', 'coins', 'equippedSkinId',
+          'quickItemId', 'totalEscapes', 'totalMatches', 'totalKillsAsMonster',
+          'totalCoinsEarned', 'unlockedLevelIds', 'ownedSkinIds',
+          'inventory', 'soundEnabled', 'hapticsEnabled', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    // --- 2. Public Non-PII Friend Code Lookup Cards ---
+    match /friendCodes/{code} {
+      allow get: if isSignedIn() && isValidId(code);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidId(code) &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'displayName', 'friendCode', 'skinId', 'presence', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'friendCode', 'skinId', 'presence', 'updatedAt']) &&
+        isValidFriendCode(incoming(), code);
+
+      allow update: if isSignedIn() &&
+        isValidId(code) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().friendCode == existing().friendCode &&
+        isValidFriendCode(incoming(), code) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'skinId', 'presence', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(code) && existing().userId == request.auth.uid;
+    }
+
+    // --- 3. Delegated Owner Grants ---
+    match /ownerGrants/{targetUid} {
+      allow get: if isSignedIn() && isValidId(targetUid) && (request.auth.uid == targetUid || isCloudOwner());
+      allow list: if isCloudOwner();
+
+      allow create: if isCloudOwner() &&
+        isValidId(targetUid) &&
+        incoming().keys().hasAll(['targetUid', 'displayName', 'friendCode', 'grantedByUid', 'createdAt']) &&
+        incoming().keys().hasOnly(['targetUid', 'displayName', 'friendCode', 'grantedByUid', 'createdAt']) &&
+        incoming().grantedByUid == request.auth.uid &&
+        isValidOwnerGrant(incoming(), targetUid);
+
+      allow update: if false;
+      allow delete: if isCloudOwner() && isValidId(targetUid);
+    }
+
+    // --- 4. Bidirectional Friends List ---
+    match /friendships/{pairId} {
+      allow get: if isSignedIn() && isValidId(pairId) && (request.auth.uid in existing().memberUids);
+      allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+
+      allow create: if isSignedIn() &&
+        isValidId(pairId) &&
+        incoming().keys().hasAll([
+          'memberUids', 'requesterUid', 'recipientUid',
+          'requesterName', 'requesterCode', 'requesterSkinId',
+          'recipientName', 'recipientCode', 'recipientSkinId',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'memberUids', 'requesterUid', 'recipientUid',
+          'requesterName', 'requesterCode', 'requesterSkinId',
+          'recipientName', 'recipientCode', 'recipientSkinId',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().requesterUid == request.auth.uid &&
+        incoming().status == 'PENDING' &&
+        isValidFriendship(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(pairId) &&
+        isValidFriendship(incoming()) &&
+        (request.auth.uid in existing().memberUids) &&
+        incoming().memberUids == existing().memberUids &&
+        incoming().requesterUid == existing().requesterUid &&
+        incoming().recipientUid == existing().recipientUid &&
+        incoming().createdAt == existing().createdAt &&
+        existing().status == 'PENDING' &&
+        incoming().status == 'ACCEPTED' &&
+        request.auth.uid == existing().recipientUid &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(pairId) && (request.auth.uid in existing().memberUids);
+    }
+
+    // --- 5. Real-Time Multiplayer Rooms ---
+    match /rooms/{roomCode} {
+      allow get: if isSignedIn() && isValidId(roomCode);
+      allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+
+      allow create: if isSignedIn() &&
+        isValidId(roomCode) &&
+        incoming().hostUid == request.auth.uid &&
+        (request.auth.uid in incoming().memberUids) &&
+        incoming().status == 'LOBBY' &&
+        incoming().keys().hasAll([
+          'roomCode', 'hostUid', 'levelId', 'status',
+          'memberUids', 'memberStates', 'recentMessages',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'roomCode', 'hostUid', 'levelId', 'status',
+          'memberUids', 'memberStates', 'recentMessages',
+          'monsterUid', 'monsterArchetypeId', 'ownerBroadcast',
+          'monsterSpeedMult', 'monstersFrozen', 'monstersEnraged',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidRoom(incoming(), roomCode);
+
+      allow update: if isSignedIn() &&
+        isValidId(roomCode) &&
+        isValidRoom(incoming(), roomCode) &&
+        incoming().roomCode == existing().roomCode &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          // Action A: Cloud Owner can tune room controls, monster takeover & broadcast
+          (isCloudOwner() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'levelId', 'status', 'monsterUid', 'monsterArchetypeId', 'ownerBroadcast',
+            'monsterSpeedMult', 'monstersFrozen', 'monstersEnraged', 'memberUids',
+            'memberStates', 'recentMessages', 'updatedAt'
+          ])) ||
+          // Action B: Join room by code
+          (existing().status != 'ENDED' &&
+            !(request.auth.uid in existing().memberUids) &&
+            (request.auth.uid in incoming().memberUids) &&
+            incoming().memberUids.size() == existing().memberUids.size() + 1 &&
+            incoming().memberStates.diff(existing().memberStates).affectedKeys().hasOnly([request.auth.uid]) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'memberStates', 'updatedAt'])) ||
+          // Action C: Leave room
+          ((request.auth.uid in existing().memberUids) &&
+            !(request.auth.uid in incoming().memberUids) &&
+            incoming().memberStates.diff(existing().memberStates).affectedKeys().hasOnly([request.auth.uid]) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'memberStates', 'updatedAt'])) ||
+          // Action D: Update ONLY own live player state (pos, angle, hp, ready, speaking, role, skin)
+          ((request.auth.uid in existing().memberUids) &&
+            incoming().memberStates.diff(existing().memberStates).affectedKeys().hasOnly([request.auth.uid]) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberStates', 'updatedAt'])) ||
+          // Action E: Send chat message (member only, bounded list <= 25)
+          ((request.auth.uid in existing().memberUids) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['recentMessages', 'updatedAt'])) ||
+          // Action F: Room host changes map, game status, or monster assignment
+          (existing().hostUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'levelId', 'status', 'monsterUid', 'monsterArchetypeId', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isSignedIn() && isValidId(roomCode) && (existing().hostUid == request.auth.uid || isCloudOwner());
+    }
+
+    // --- 6. Real-Time Squad Invites ---
+    match /roomInvites/{inviteId} {
+      allow get: if isSignedIn() && isValidId(inviteId) &&
+        (existing().senderUid == request.auth.uid || existing().recipientUid == request.auth.uid);
+      allow list: if isSignedIn() &&
+        (resource.data.recipientUid == request.auth.uid || resource.data.senderUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        isValidId(inviteId) &&
+        incoming().keys().hasAll([
+          'senderUid', 'senderName', 'recipientUid', 'roomCode',
+          'levelId', 'levelName', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'senderUid', 'senderName', 'recipientUid', 'roomCode',
+          'levelId', 'levelName', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().senderUid == request.auth.uid &&
+        incoming().status == 'PENDING' &&
+        isValidRoomInvite(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(inviteId) &&
+        isValidRoomInvite(incoming()) &&
+        existing().recipientUid == request.auth.uid &&
+        incoming().senderUid == existing().senderUid &&
+        incoming().recipientUid == existing().recipientUid &&
+        incoming().roomCode == existing().roomCode &&
+        incoming().levelId == existing().levelId &&
+        incoming().levelName == existing().levelName &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(inviteId) &&
+        (existing().senderUid == request.auth.uid || existing().recipientUid == request.auth.uid);
+    }
+  }
+}
